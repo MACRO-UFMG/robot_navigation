@@ -1,0 +1,24 @@
+closest_obstacle_detector:
+  ros__parameters:
+    # Topicos de entrada/saida
+    input_topic: "/scan"
+    output_topic: "closest_obstacle"
+    visualization_topic: "/obstacle_clusters"
+
+    # Frames
+    laser_frame: "livox_frame"        # Frame do laser
+    world_frame: "map"                # Frame global (odom ou map)
+
+    # Parametros do HDBSCAN (substituem eps / min_points do DBSCAN)
+    min_cluster_size: 3               # Menor grupo de retornos que conta como obstaculo
+                                      #   (analogo direto ao antigo min_points: 3)
+    min_samples: 0                    # Vizinhanca p/ estimar densidade; 0 => usa min_cluster_size
+                                      #   Maior = mais conservador (mais ruido); menor = mais permissivo
+    allow_single_cluster: true        # Mantem TRUE: garante deteccao de obstaculo unico na cena
+
+    # Filtro de alcance
+    max_range: 5.0                    # Alcance maximo do laser (metros)
+    min_range: 0.1                    # Alcance minimo (evita self-collision)
+
+    # Visualizacao
+    publish_markers: true             # Habilita markers dos clusters

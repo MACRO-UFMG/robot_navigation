@@ -1,16 +1,21 @@
 import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-params_file = "scout_params.yaml"
 
-def generate_launch_description():
+def _launch_setup(context, *args, **kwargs):
 
     # ===================================================================
     # Obter caminhos de pacotes e arquivos de configuração
     # ===================================================================
-    
+
+    # Params file selecionável via launch arg (ex.: scout_params.yaml,
+    # pioneer_params.yaml). Só o vector_field_controller usa este arquivo.
+    params_file = LaunchConfiguration('params_file').perform(context)
+
     # $(find-pkg-share polaris_control)
     polaris_control_share = get_package_share_directory('polaris_control')
     polaris_planning_share = get_package_share_directory('polaris_planning')
@@ -23,7 +28,7 @@ def generate_launch_description():
     # Caminho para o arquivo de parâmetros do detector de obstáculos
     # $(find-pkg-share polaris_control)/config/closest_obstacle_detector_params.yaml
     detector_params_file = os.path.join(
-        polaris_control_share, 'config', 'closest_obstacle_detector_params.yaml'
+        polaris_control_share, 'config', 'closest_obstacle_detector_params_2.yaml'
     )
 
     param_controller_file = os.path.join(polaris_control_share, 'config', params_file)
@@ -72,7 +77,7 @@ def generate_launch_description():
     # </node>
     closest_obstacle_detector_node = Node(
         package='polaris_control',
-        executable='closest_obstacle_detector',
+        executable='closest_obstacle_detector_2',
         name='closest_obstacle_detector',
         output='screen',
         # É assim que se carrega um arquivo de parâmetros YAML em Python
@@ -109,14 +114,22 @@ def generate_launch_description():
     # )
 
     #tf from body to livox_frame
+    # 'body' is the MID360's own IMU frame, so it is bolted to the lidar and
+    # tilts with it. The only thing between body and livox_frame is the
+    # IMU->lidar extrinsic, which does NOT change when the sensor is re-mounted:
+    # extrinsic_T / extrinsic_R from config/mid360_mod.yaml (rotation identity).
+    # The 45 deg mount tilt is already reported by fast_lio through
+    # camera_init -> body; repeating it here would put livox_frame at 90 deg.
+    # Parent must stay 'body': amcl publishes map -> camera_init
+    # (odom_frame_id: camera_init) and uses body as base_frame_id, so this
+    # static tf is what attaches /scan (livox_frame) to that chain.
     static_tf_body_to_livox_frame = Node(
         package='tf2_ros',
         executable='static_transform_publisher',
         name='static_body_to_livox_frame_publisher',
-        # Note que 'args' no XML é uma string única, 
-        # mas 'arguments' no Python é uma lista de strings
-        #livox is 37cm above the body (37cm in z axis)
-        arguments=['0', '0', '0.32', '0', '0', '0', 'body', 'livox_frame']
+        arguments=['--x', '-0.011', '--y', '-0.02329', '--z', '0.04412',
+                   '--yaw', '0.0', '--pitch', '0.0', '--roll', '0.0',
+                   '--frame-id', 'body', '--child-frame-id', 'livox_frame']
     )
 
     static_tf_livox_frame_to_camera_frame = Node(
@@ -156,9 +169,9 @@ def generate_launch_description():
     # )
 
     # ===================================================================
-    # Retorna a Descrição do Launch
+    # Retorna os nós a serem lançados
     # ===================================================================
-    return LaunchDescription([
+    return [
         rviz_node,
         controller_node,
         planner_node,
@@ -171,4 +184,18 @@ def generate_launch_description():
         # static_tf_world_to_map,
         # static_tf_base_to_fastlio,
         # vector_follower_node,
+    ]
+
+
+def generate_launch_description():
+
+    declare_params_file = DeclareLaunchArgument(
+        'params_file',
+        default_value='scout_params.yaml',
+        description='Controller params YAML filename under polaris_control/config/',
+    )
+
+    return LaunchDescription([
+        declare_params_file,
+        OpaqueFunction(function=_launch_setup),
     ])
